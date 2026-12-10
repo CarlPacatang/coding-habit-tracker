@@ -1,75 +1,79 @@
 using System.Collections.Generic;
 using MySql.Data.MySqlClient;
 
-class HabitRepository
+// Handles all SQL queries for reading and modifying the habits table
+public class HabitRepository
 {
-    private readonly string _connStr;
+    private readonly string _connectionString;
 
-    public HabitRepository(string connStr)
+    public HabitRepository(string connectionString)
     {
-        _connStr = connStr;
+        _connectionString = connectionString;
     }
 
+    // Fetches all habit records from MySQL ordered from newest to oldest ID
     public List<CodingHabit> FetchAll()
     {
-        var items = new List<CodingHabit>();
-        using var conn = new MySqlConnection(_connStr);
-        conn.Open();
+        var habitList = new List<CodingHabit>();
+        using var connection = new MySqlConnection(_connectionString);
+        connection.Open();
 
         const string sql = "SELECT id, habit_date, habit_name, status FROM habits ORDER BY id DESC;";
-        using var cmd = new MySqlCommand(sql, conn);
-        using var reader = cmd.ExecuteReader();
+        using var command = new MySqlCommand(sql, connection);
+        using var reader = command.ExecuteReader();
 
         while (reader.Read())
         {
-            items.Add(new CodingHabit(
+            habitList.Add(new CodingHabit(
                 reader.GetInt32("id"),
                 reader.GetString("habit_date"),
                 reader.GetString("habit_name"),
                 reader.GetString("status")
             ));
         }
-        return items;
+
+        return habitList;
     }
 
-    // This method inserts the logs to SQL database
-    public void Insert(CodingHabit habit)
+    // Inserts a new habit log into the habits table
+    public void Insert(CodingHabit habitRecord)
     {
-        using var conn = new MySqlConnection(_connStr);
-        conn.Open();
+        using var connection = new MySqlConnection(_connectionString);
+        connection.Open();
 
         const string sql = "INSERT INTO habits (habit_date, habit_name, status) VALUES (@date, @name, @status);";
-        using var cmd = new MySqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@date", habit.HabitDate);
-        cmd.Parameters.AddWithValue("@name", habit.HabitName);
-        cmd.Parameters.AddWithValue("@status", habit.Status);
-        cmd.ExecuteNonQuery();
+        using var command = new MySqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@date", habitRecord.HabitDate);
+        command.Parameters.AddWithValue("@name", habitRecord.HabitName);
+        command.Parameters.AddWithValue("@status", habitRecord.Status);
+        command.ExecuteNonQuery();
     }
 
-    // Updates the habit logs both in app dashboard and in the database
-    public void Update(int id, string habitName)
+    // Updates an existing habit's name and status by ID in MySQL
+    public void Update(int habitId, string habitName, string status)
     {
-        var validated = new CodingHabit(id, "2000-01-01", habitName, "Completed");
+        string cleanName = CodingHabit.ValidateHabitName(habitName);
 
-        using var conn = new MySqlConnection(_connStr);
-        conn.Open();
+        using var connection = new MySqlConnection(_connectionString);
+        connection.Open();
 
-        const string sql = "UPDATE habits SET habit_name = @name WHERE id = @id;";
-        using var cmd = new MySqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@name", validated.HabitName);
-        cmd.Parameters.AddWithValue("@id", validated.Id);
-        cmd.ExecuteNonQuery();
+        const string sql = "UPDATE habits SET habit_name = @name, status = @status WHERE id = @id;";
+        using var command = new MySqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@name", cleanName);
+        command.Parameters.AddWithValue("@status", status);
+        command.Parameters.AddWithValue("@id", habitId);
+        command.ExecuteNonQuery();
     }
 
-    // Deletes the habit log from the database by ID
-    public void Delete(int id)
+    // Deletes a habit log from MySQL by ID
+    public void Delete(int habitId)
     {
-        using var conn = new MySqlConnection(_connStr);
-        conn.Open();
+        using var connection = new MySqlConnection(_connectionString);
+        connection.Open();
 
         const string sql = "DELETE FROM habits WHERE id = @id;";
-        using var cmd = new MySqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@id", id);
-        cmd.ExecuteNonQuery();
+        using var command = new MySqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@id", habitId);
+        command.ExecuteNonQuery();
     }
 }

@@ -1,159 +1,315 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 
 class Program
 {
     const string ConnStr = "server=127.0.0.1;port=3306;database=coding_habit_db;uid=CarlFran;pwd=1234;";
 
-    // UI change so all butons and its design matches
-    static void StyleButton(Button b, Color color)
+    // Shared flat button styling for sidebar actions
+    static void StyleButton(Button targetButton, Color color)
     {
-        b.FlatStyle = FlatStyle.Flat;
-        b.FlatAppearance.BorderSize = 0;
-        b.BackColor = color;
-        b.ForeColor = Color.White;
-        b.Font = new Font("Segoe UI Semibold", 10);
-        b.Height = 40;
-        b.TextAlign = ContentAlignment.MiddleLeft;
-        b.Padding = new Padding(12, 0, 0, 0);
-        b.Cursor = Cursors.Hand;
-        b.FlatAppearance.MouseOverBackColor = ControlPaint.Light(color, 0.2f);
-        b.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(color, 0.1f);
+        targetButton.FlatStyle = FlatStyle.Flat;
+        targetButton.FlatAppearance.BorderSize = 0;
+        targetButton.BackColor = color;
+        targetButton.ForeColor = Color.White;
+        targetButton.Font = new Font("Segoe UI Semibold", 10);
+        targetButton.Height = 38;
+        targetButton.TextAlign = ContentAlignment.MiddleLeft;
+        targetButton.Padding = new Padding(12, 0, 0, 0);
+        targetButton.Cursor = Cursors.Hand;
+        targetButton.FlatAppearance.MouseOverBackColor = ControlPaint.Light(color, 0.2f);
+        targetButton.FlatAppearance.MouseDownBackColor = ControlPaint.Dark(color, 0.1f);
     }
 
-    // UI small white bars i replaced the old single dashboard text
-    static Panel StatCard(string caption, Color accent, Point location, out Label value)
+    // Builds a clean stat card with a colored left accent bar
+    static Panel BuildStatCard(string caption, Color accent, Point location, out Label valueLabel)
     {
-        var card = new Panel { Location = location, Size = new Size(220, 70), BackColor = Color.White };
-        var strip = new Panel { Dock = DockStyle.Left, Width = 5, BackColor = accent };
-        var cap = new Label
+        var card = new Panel
         {
-            Text = caption, ForeColor = Color.Gray, Font = new Font("Segoe UI", 8.5f),
-            Location = new Point(18, 8), AutoSize = true
+            Location = location,
+            Size = new Size(192, 74),
+            BackColor = Color.White
         };
-        value = new Label
+
+        var strip = new Panel
         {
-            Text = "0", Font = new Font("Segoe UI", 18, FontStyle.Bold),
-            ForeColor = Color.FromArgb(30, 41, 59), Location = new Point(16, 27), AutoSize = true
+            Dock = DockStyle.Left,
+            Width = 5,
+            BackColor = accent
         };
-        card.Controls.AddRange(new Control[] { strip, cap, value });
+
+        var title = new Label
+        {
+            Text = caption,
+            ForeColor = Color.FromArgb(100, 116, 139),
+            Font = new Font("Segoe UI Semibold", 8f),
+            Location = new Point(16, 10),
+            AutoSize = true
+        };
+
+        valueLabel = new Label
+        {
+            Text = "0",
+            Font = new Font("Segoe UI", 18, FontStyle.Bold),
+            ForeColor = Color.FromArgb(15, 23, 42),
+            Location = new Point(14, 30),
+            AutoSize = true
+        };
+
+        card.Controls.AddRange(new Control[] { strip, title, valueLabel });
         return card;
     }
 
     [STAThread]
     static void Main()
     {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+
+        var authService = new AuthService(ConnStr);
         var repository = new HabitRepository(ConnStr);
 
-        // UI colors 
-        var sidebarBg = Color.FromArgb(30, 41, 59);   // dark slate
-        var accent    = Color.FromArgb(99, 102, 241); // indigo
-        var green     = Color.FromArgb(22, 163, 74);
-        var amber     = Color.FromArgb(217, 119, 6);
-        var red       = Color.FromArgb(220, 38, 38);
-        var gray      = Color.FromArgb(100, 116, 139);
-        var pageBg    = Color.FromArgb(241, 245, 249);
+        // Loops so clicking "Sign Out" returns cleanly to the LoginForm
+        while (true)
+        {
+            try
+            {
+                using var loginForm = new LoginForm(authService);
+                if (loginForm.ShowDialog() != DialogResult.OK || loginForm.CurrentSession == null)
+                    break;
+
+                bool signedOut = RunDashboard(repository, loginForm.CurrentSession.Username);
+                if (!signedOut)
+                    break;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not connect to MySQL:\n{ex.Message}", "Connection Error");
+                break;
+            }
+        }
+    }
+
+    // Returns true if the user clicked Sign Out, or false if they closed the app
+    static bool RunDashboard(HabitRepository repository, string activeUsername)
+    {
+        bool signOutRequested = false;
+
+        // Color palette matching LoginForm
+        var sidebarBg = Color.FromArgb(15, 23, 42);
+        var sidebarCardBg = Color.FromArgb(30, 41, 59);
+        var indigo = Color.FromArgb(79, 70, 229);
+        var green = Color.FromArgb(22, 163, 74);
+        var sky = Color.FromArgb(14, 165, 233);
+        var amber = Color.FromArgb(217, 119, 6);
+        var red = Color.FromArgb(220, 38, 38);
+        var slate = Color.FromArgb(100, 116, 139);
+        var pageBg = Color.FromArgb(241, 245, 249);
+
+        List<CodingHabit> allHabits = new();
 
         var form = new Form
         {
-            Text = "Coding Habit Tracker (MySQL)",
-            Size = new Size(1000, 640),
-            MinimumSize = new Size(900, 560),
+            Text = $"Coding Habit Tracker — {activeUsername}",
+            Size = new Size(1140, 690),
+            MinimumSize = new Size(980, 600),
             BackColor = pageBg,
             Font = new Font("Segoe UI", 10),
             StartPosition = FormStartPosition.CenterScreen
         };
 
-        // LEFT SIDEBAR (title + input + buttons) 
-        var sidebar = new Panel { Dock = DockStyle.Left, Width = 260, BackColor = sidebarBg };
-
-        var title = new Label
+        // LEFT SIDEBAR
+        var sidebar = new Panel
         {
-            Text = "Habit Records",
-            Font = new Font("Segoe UI", 16, FontStyle.Bold),
+            Dock = DockStyle.Left,
+            Width = 285,
+            BackColor = sidebarBg
+        };
+
+        var brandLabel = new Label
+        {
+            Text = "CODING HABIT TRACKER",
+            Font = new Font("Segoe UI Semibold", 8f, FontStyle.Bold),
+            ForeColor = Color.FromArgb(129, 140, 248),
+            Location = new Point(24, 22),
+            AutoSize = true
+        };
+
+        // Compact user badge inside the sidebar
+        var userBadge = new Panel
+        {
+            Location = new Point(24, 44),
+            Size = new Size(236, 52),
+            BackColor = sidebarCardBg
+        };
+
+        var userTitle = new Label
+        {
+            Text = activeUsername,
+            Font = new Font("Segoe UI Semibold", 11),
             ForeColor = Color.White,
-            Location = new Point(25, 25),
+            Location = new Point(12, 7),
             AutoSize = true
         };
 
-        var subtitle = new Label
+        var userSub = new Label
         {
-            Text = "Coding Habit Tracker",
-            Font = new Font("Segoe UI", 9),
+            Text = "Connected  •  coding_habit_db",
+            Font = new Font("Segoe UI", 8f),
             ForeColor = Color.FromArgb(148, 163, 184),
-            Location = new Point(27, 58),
+            Location = new Point(12, 29),
             AutoSize = true
         };
 
-        var inputLabel = new Label
+        userBadge.Controls.AddRange(new Control[] { userTitle, userSub });
+
+        Label FieldCaption(string text, int top) => new Label
         {
-            Text = "HABIT NAME",
-            Font = new Font("Segoe UI Semibold", 8.5f),
+            Text = text,
+            Font = new Font("Segoe UI Semibold", 8f),
             ForeColor = Color.FromArgb(148, 163, 184),
-            Location = new Point(27, 115),
+            Location = new Point(24, top),
             AutoSize = true
         };
 
-        var box = new TextBox
+        var habitNameLabel = FieldCaption("HABIT NAME", 116);
+        var habitNameInput = new TextBox
         {
-            Location = new Point(25, 140),
-            Width = 210,
-            Font = new Font("Segoe UI", 11),
+            Location = new Point(24, 136),
+            Width = 236,
+            Font = new Font("Segoe UI", 10.5f),
             BorderStyle = BorderStyle.FixedSingle,
             PlaceholderText = "e.g., Java OOP, SQL JOINs..."
         };
 
-        var btnCreate = new Button { Text = "Save",   Location = new Point(25, 195), Width = 210 };
-        var btnUpdate = new Button { Text = "Update", Location = new Point(25, 243), Width = 210 };
-        var btnDelete = new Button { Text = "Delete", Location = new Point(25, 291), Width = 210 };
-        var btnClear  = new Button { Text = "Clear",  Location = new Point(25, 339), Width = 210 };
+        var statusLabel = FieldCaption("STATUS", 178);
+        var statusCombo = new ComboBox
+        {
+            Location = new Point(24, 198),
+            Width = 236,
+            DropDownStyle = ComboBoxStyle.DropDownList
+        };
+        statusCombo.Items.AddRange(new object[] { "Completed", "In Progress", "Planned" });
+        statusCombo.SelectedIndex = 0;
+
+        var dateLabel = FieldCaption("DATE (FOR NEW HABITS)", 240);
+        var datePicker = new DateTimePicker
+        {
+            Location = new Point(24, 260),
+            Width = 236,
+            Format = DateTimePickerFormat.Custom,
+            CustomFormat = "yyyy-MM-dd"
+        };
+
+        var btnCreate = new Button { Text = "Save New Habit", Location = new Point(24, 314), Width = 236 };
+        var btnUpdate = new Button { Text = "Update Selected", Location = new Point(24, 360), Width = 236 };
+        var btnDelete = new Button { Text = "Delete Selected", Location = new Point(24, 406), Width = 236 };
+        var btnClear = new Button { Text = "Clear Form", Location = new Point(24, 452), Width = 236 };
 
         StyleButton(btnCreate, green);
         StyleButton(btnUpdate, amber);
         StyleButton(btnDelete, red);
-        StyleButton(btnClear, gray);
+        StyleButton(btnClear, slate);
 
-        var footer = new Label
+        // Sign Out button anchored to the bottom of the sidebar
+        var btnSignOut = new Button
         {
-            Text = "MySQL  •  coding_habit_db",
-            Font = new Font("Segoe UI", 8.5f),
-            ForeColor = Color.FromArgb(100, 116, 139),
-            Location = new Point(27, 565),
-            AutoSize = true,
+            Text = "Sign Out",
+            Location = new Point(24, 592),
+            Size = new Size(236, 36),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = sidebarCardBg,
+            ForeColor = Color.FromArgb(203, 213, 225),
+            Font = new Font("Segoe UI Semibold", 9.5f),
+            Cursor = Cursors.Hand,
             Anchor = AnchorStyles.Bottom | AnchorStyles.Left
         };
+        btnSignOut.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
+        btnSignOut.Click += (sender, eventArgs) =>
+        {
+            signOutRequested = true;
+            form.Close();
+        };
 
-        sidebar.Controls.AddRange(new Control[] { title, subtitle, inputLabel, box, btnCreate, btnUpdate, btnDelete, btnClear, footer });
+        sidebar.Controls.AddRange(new Control[]
+        {
+            brandLabel, userBadge,
+            habitNameLabel, habitNameInput,
+            statusLabel, statusCombo,
+            dateLabel, datePicker,
+            btnCreate, btnUpdate, btnDelete, btnClear,
+            btnSignOut
+        });
 
-        //  RIGHT SIDE (stat bars or textbox + records table) 
-        var content = new Panel { Dock = DockStyle.Fill, Padding = new Padding(25), BackColor = pageBg };
+        // RIGHT MAIN CONTENT
+        var content = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(26),
+            BackColor = pageBg
+        };
 
-        var topbar = new Panel { Dock = DockStyle.Top, Height = 150, BackColor = pageBg };
+        var topbar = new Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 200,
+            BackColor = pageBg
+        };
 
         var pageTitle = new Label
         {
-            Text = "All Habit Records",
-            Font = new Font("Segoe UI", 18, FontStyle.Bold),
-            ForeColor = Color.FromArgb(30, 41, 59),
+            Text = "Habit Dashboard",
+            Font = new Font("Segoe UI", 19, FontStyle.Bold),
+            ForeColor = sidebarBg,
             Location = new Point(0, 0),
             AutoSize = true
         };
 
         var pageHint = new Label
         {
-            Text = "Click a row to edit it using the panel on the left.",
+            Text = "Select any row to edit or delete it. Use search and status filter to narrow your logs.",
             Font = new Font("Segoe UI", 9),
-            ForeColor = Color.Gray,
-            Location = new Point(2, 36),
+            ForeColor = Color.FromArgb(100, 116, 139),
+            Location = new Point(2, 35),
             AutoSize = true
         };
 
-        var cardTotal = StatCard("TOTAL SAVED",  accent, new Point(0, 70),   out Label lblTotal);
-        var cardToday = StatCard("LOGGED TODAY", green,  new Point(235, 70), out Label lblToday);
-        topbar.Controls.AddRange(new Control[] { pageTitle, pageHint, cardTotal, cardToday });
+        // 4 summary stat cards
+        var cardTotal = BuildStatCard("TOTAL LOGS", indigo, new Point(0, 66), out Label lblTotal);
+        var cardToday = BuildStatCard("LOGGED TODAY", green, new Point(206, 66), out Label lblToday);
+        var cardCompleted = BuildStatCard("COMPLETED", sky, new Point(412, 66), out Label lblCompleted);
+        var cardRate = BuildStatCard("COMPLETION RATE", amber, new Point(618, 66), out Label lblRate);
 
-        // UI changed the old Listbox (DataGridView) so it looks more like a record system
+        // Search box + status filter dropdown
+        var searchInput = new TextBox
+        {
+            Location = new Point(0, 156),
+            Width = 310,
+            Font = new Font("Segoe UI", 10),
+            BorderStyle = BorderStyle.FixedSingle,
+            PlaceholderText = "Search habit name or date..."
+        };
+
+        var filterCombo = new ComboBox
+        {
+            Location = new Point(324, 156),
+            Width = 170,
+            DropDownStyle = ComboBoxStyle.DropDownList
+        };
+        filterCombo.Items.AddRange(new object[] { "All Statuses", "Completed", "In Progress", "Planned" });
+        filterCombo.SelectedIndex = 0;
+
+        topbar.Controls.AddRange(new Control[]
+        {
+            pageTitle, pageHint,
+            cardTotal, cardToday, cardCompleted, cardRate,
+            searchInput, filterCombo
+        });
+
+        // Data table
         var grid = new DataGridView
         {
             Dock = DockStyle.Fill,
@@ -176,9 +332,9 @@ class Program
         grid.ColumnHeadersDefaultCellStyle.BackColor = sidebarBg;
         grid.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
         grid.ColumnHeadersDefaultCellStyle.SelectionBackColor = sidebarBg;
-        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 10);
-        grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(8, 0, 0, 0);
-        grid.DefaultCellStyle.Padding = new Padding(8, 0, 0, 0);
+        grid.ColumnHeadersDefaultCellStyle.Font = new Font("Segoe UI Semibold", 9.5f);
+        grid.ColumnHeadersDefaultCellStyle.Padding = new Padding(10, 0, 0, 0);
+        grid.DefaultCellStyle.Padding = new Padding(10, 0, 0, 0);
         grid.DefaultCellStyle.SelectionBackColor = Color.FromArgb(224, 231, 255);
         grid.DefaultCellStyle.SelectionForeColor = Color.Black;
         grid.AlternatingRowsDefaultCellStyle.BackColor = Color.FromArgb(248, 250, 252);
@@ -189,47 +345,118 @@ class Program
         grid.Columns.Add("status", "Status");
         grid.Columns[0].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
         grid.Columns[0].Width = 60;
-        grid.Columns[2].FillWeight = 200;
+        grid.Columns[1].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
+        grid.Columns[1].Width = 120;
+        grid.Columns[2].FillWeight = 220;
+        grid.Columns[3].AutoSizeMode = DataGridViewAutoSizeColumnMode.None;
+        grid.Columns[3].Width = 130;
 
-        // UI color the status text green means finished or done, orangeish is anything else
-        grid.CellFormatting += (s, e) =>
+        // Color-codes the Status column for quick scanning
+        grid.CellFormatting += (sender, cellArgs) =>
         {
-            if (e.ColumnIndex == 3 && e.Value is string st)
-                e.CellStyle.ForeColor = st == "Completed" ? green : amber;
+            if (cellArgs.ColumnIndex == 3 && cellArgs.Value is string statusText)
+            {
+                cellArgs.CellStyle.Font = new Font("Segoe UI Semibold", 9.5f);
+                cellArgs.CellStyle.ForeColor = statusText == "Completed"
+                    ? green
+                    : statusText == "In Progress" ? indigo : amber;
+            }
         };
 
-        // Fill control is added first, then the Top one WinForms docking order
-        content.Controls.Add(grid);
-        content.Controls.Add(topbar);
-
-        void RefreshDashboard()
+        // Filters the in-memory habit list by search text and status dropdown
+        void RenderRows()
         {
-            grid.Rows.Clear();
-            var habits = repository.FetchAll();
-            int todayCount = 0;
-            string today = DateTime.Now.ToString("yyyy-MM-dd");
+            string query = searchInput.Text.Trim().ToLowerInvariant();
+            string selectedFilter = filterCombo.SelectedItem?.ToString() ?? "All Statuses";
 
-            foreach (var h in habits)
+            IEnumerable<CodingHabit> visibleHabits = allHabits.Where(item =>
             {
-                int rowIndex = grid.Rows.Add(h.Id, h.HabitDate, h.HabitName, h.Status);
-                grid.Rows[rowIndex].Tag = h;   // keeps the CodingHabit object inside the row
-                if (h.HabitDate == today) todayCount++;
+                bool matchesSearch = string.IsNullOrEmpty(query)
+                    || item.HabitName.ToLowerInvariant().Contains(query)
+                    || item.HabitDate.ToLowerInvariant().Contains(query);
+
+                bool matchesStatus = selectedFilter == "All Statuses" || item.Status == selectedFilter;
+                return matchesSearch && matchesStatus;
+            });
+
+            grid.Rows.Clear();
+            foreach (CodingHabit habitRecord in visibleHabits)
+            {
+                int rowIndex = grid.Rows.Add(
+                    habitRecord.Id,
+                    habitRecord.HabitDate,
+                    habitRecord.HabitName,
+                    habitRecord.Status
+                );
+                grid.Rows[rowIndex].Tag = habitRecord;
             }
 
-            grid.CurrentCell = null;           // no row auto-selected after loading
-            lblTotal.Text = habits.Count.ToString();
-            lblToday.Text = todayCount.ToString();
+            grid.ClearSelection();
+            grid.CurrentCell = null;
         }
 
-        // Creates the habit entry to save in the database
-        btnCreate.Click += (s, e) =>
+        // Reloads records from MySQL and updates all 4 stat cards
+        void RefreshDashboard()
         {
-            if (string.IsNullOrWhiteSpace(box.Text)) return;
+            allHabits = repository.FetchAll();
+            string today = DateTime.Today.ToString("yyyy-MM-dd");
+
+            int totalCount = allHabits.Count;
+            int todayCount = allHabits.Count(item => item.HabitDate == today);
+            int completedCount = allHabits.Count(item => item.Status == "Completed");
+            int completionRate = totalCount == 0 ? 0 : (int)Math.Round(completedCount * 100.0 / totalCount);
+
+            lblTotal.Text = totalCount.ToString();
+            lblToday.Text = todayCount.ToString();
+            lblCompleted.Text = completedCount.ToString();
+            lblRate.Text = $"{completionRate}%";
+
+            RenderRows();
+        }
+
+        // Resets sidebar inputs and clears table selection
+        void ResetForm()
+        {
+            grid.ClearSelection();
+            grid.CurrentCell = null;
+            habitNameInput.Clear();
+            statusCombo.SelectedIndex = 0;
+            datePicker.Value = DateTime.Today;
+            habitNameInput.Focus();
+        }
+
+        // Loads the clicked row into the sidebar fields
+        grid.SelectionChanged += (sender, eventArgs) =>
+        {
+            if (grid.CurrentRow?.Tag is not CodingHabit selectedHabit)
+                return;
+
+            habitNameInput.Text = selectedHabit.HabitName;
+            statusCombo.SelectedItem = statusCombo.Items.Contains(selectedHabit.Status)
+                ? selectedHabit.Status
+                : "Completed";
+
+            if (DateTime.TryParse(selectedHabit.HabitDate, out DateTime parsedDate))
+                datePicker.Value = parsedDate;
+        };
+
+        // Inserts a new habit into MySQL
+        btnCreate.Click += (sender, eventArgs) =>
+        {
+            if (string.IsNullOrWhiteSpace(habitNameInput.Text))
+            {
+                MessageBox.Show("Enter a habit name first.", "Save Habit");
+                return;
+            }
+
             try
             {
-                var habit = new CodingHabit(DateTime.Now.ToString("yyyy-MM-dd"), box.Text.Trim(), "Completed");
-                repository.Insert(habit);
-                box.Clear();
+                string selectedStatus = statusCombo.SelectedItem?.ToString() ?? "Completed";
+                string selectedDate = datePicker.Value.ToString("yyyy-MM-dd");
+                var newHabit = new CodingHabit(selectedDate, habitNameInput.Text.Trim(), selectedStatus);
+
+                repository.Insert(newHabit);
+                ResetForm();
                 RefreshDashboard();
             }
             catch (Exception ex)
@@ -238,30 +465,26 @@ class Program
             }
         };
 
-        // reads selection into TextBox for editing
-        grid.SelectionChanged += (s, e) =>
+        // Updates the selected habit's name and status in MySQL
+        btnUpdate.Click += (sender, eventArgs) =>
         {
-            if (grid.CurrentRow?.Tag is CodingHabit item)
-                box.Text = item.HabitName;
-        };
-
-        // Updates the entry via text box in the dashboard along inside the SQL Database
-        btnUpdate.Click += (s, e) =>
-        {
-            if (grid.CurrentRow?.Tag is not CodingHabit item)
+            if (grid.CurrentRow?.Tag is not CodingHabit selectedHabit)
             {
                 MessageBox.Show("Select a habit from the table first.", "Update");
                 return;
             }
-            if (string.IsNullOrWhiteSpace(box.Text))
+
+            if (string.IsNullOrWhiteSpace(habitNameInput.Text))
             {
                 MessageBox.Show("Enter the updated habit name first.", "Update");
                 return;
             }
+
             try
             {
-                repository.Update(item.Id, box.Text.Trim());
-                box.Clear();
+                string selectedStatus = statusCombo.SelectedItem?.ToString() ?? "Completed";
+                repository.Update(selectedHabit.Id, habitNameInput.Text.Trim(), selectedStatus);
+                ResetForm();
                 RefreshDashboard();
                 MessageBox.Show("Habit updated in database.", "Updated");
             }
@@ -271,18 +494,29 @@ class Program
             }
         };
 
-        // Easily deletes the habit logs both in dashboard and in database
-        btnDelete.Click += (s, e) =>
+        // Confirms before deleting the selected habit from MySQL
+        btnDelete.Click += (sender, eventArgs) =>
         {
-            if (grid.CurrentRow?.Tag is not CodingHabit item)
+            if (grid.CurrentRow?.Tag is not CodingHabit selectedHabit)
             {
                 MessageBox.Show("Select a habit from the table first.", "Delete");
                 return;
             }
+
+            DialogResult confirm = MessageBox.Show(
+                $"Delete \"{selectedHabit.HabitName}\"?",
+                "Confirm Delete",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question
+            );
+
+            if (confirm != DialogResult.Yes)
+                return;
+
             try
             {
-                repository.Delete(item.Id);
-                box.Clear();
+                repository.Delete(selectedHabit.Id);
+                ResetForm();
                 RefreshDashboard();
             }
             catch (Exception ex)
@@ -291,27 +525,19 @@ class Program
             }
         };
 
-        // Clears the text in the text box and deselects them
-        btnClear.Click += (s, e) =>
-        {
-            grid.ClearSelection();
-            grid.CurrentCell = null;
-            box.Clear();
-            box.Focus();
-        };
+        btnClear.Click += (sender, eventArgs) => ResetForm();
+        searchInput.TextChanged += (sender, eventArgs) => RenderRows();
+        filterCombo.SelectedIndexChanged += (sender, eventArgs) => RenderRows();
 
-        try
-        {
-            RefreshDashboard();
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show($"Could not connect to MySQL:\n{ex.Message}", "Connection Error");
-        }
+        RefreshDashboard();
 
-        // Fill control first, then the Left one
+        content.Controls.Add(grid);
+        content.Controls.Add(topbar);
+
         form.Controls.Add(content);
         form.Controls.Add(sidebar);
         Application.Run(form);
+
+        return signOutRequested;
     }
 }

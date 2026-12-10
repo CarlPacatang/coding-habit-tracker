@@ -1,6 +1,7 @@
 using System;
 
-class CodingHabit
+// Model class representing a single coding habit entry
+public class CodingHabit
 {
     private string _habitName = string.Empty;
 
@@ -8,17 +9,14 @@ class CodingHabit
     public string HabitDate { get; set; } = string.Empty;
     public string Status { get; set; } = "Completed";
 
+    // Validates and trims the habit name whenever it is set
     public string HabitName
     {
         get => _habitName;
-        set
-        {
-            if (string.IsNullOrWhiteSpace(value))
-                throw new ArgumentException("Habit name cannot be empty.");
-            _habitName = value.Trim();
-        }
+        set => _habitName = ValidateHabitName(value);
     }
 
+    // Constructor used when loading an existing habit record from MySQL (includes Id)
     public CodingHabit(int id, string habitDate, string habitName, string status)
     {
         Id = id;
@@ -27,11 +25,21 @@ class CodingHabit
         Status = status;
     }
 
+    // Constructor used when creating a new habit record before saving to MySQL
     public CodingHabit(string habitDate, string habitName, string status = "Completed")
     {
         HabitDate = habitDate;
         HabitName = habitName;
         Status = status;
+    }
+
+    // Shared validation rule so habit names are never blank or un-trimmed
+    public static string ValidateHabitName(string rawHabitName)
+    {
+        if (string.IsNullOrWhiteSpace(rawHabitName))
+            throw new ArgumentException("Habit name cannot be empty.");
+
+        return rawHabitName.Trim();
     }
 
     public override string ToString() => $"{HabitDate} - {HabitName} [{Status}]";
