@@ -1,0 +1,1 @@
+server=127.0.0.1;port=3306;database=coding_habit_db;uid=YOUR_USER;pwd=YOUR_PASSWORD;

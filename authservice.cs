@@ -1,9 +1,7 @@
 using System;
 using System.Security.Cryptography;
-using System.Text;
 using MySql.Data.MySqlClient;
 
-// Holds the signed-in user's details after login or registration succeeds
 public class AuthenticatedSession
 {
     public int UserId { get; set; }
@@ -18,9 +16,13 @@ public class AuthenticatedSession
     }
 }
 
-// Handles user login, account registration, and password hashing in MySQL
+// Handles user login, registration, and salted PBKDF2 password hashing
 public class AuthService
 {
+    private const int SaltSize = 16;
+    private const int HashSize = 32;
+    private const int Iterations = 100_000;
+
     private readonly string _connectionString;
 
     public AuthService(string connectionString)
@@ -28,25 +30,27 @@ public class AuthService
         _connectionString = connectionString;
     }
 
-    // Checks if a matching username and hashed password exist and returns a session
+    // Fetches the user by username, then verifies the salted PBKDF2 hash in C#
     public AuthenticatedSession? Login(string username, string password)
     {
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
             throw new ArgumentException("Please enter both username and password.");
 
         string cleanUsername = username.Trim();
-        string hashedPassword = HashPassword(password);
 
         using var connection = new MySqlConnection(_connectionString);
         connection.Open();
 
-        const string sql = "SELECT id, username FROM users WHERE username = @username AND password_hash = @passwordHash LIMIT 1;";
+        const string sql = "SELECT id, username, password_hash FROM users WHERE username = @username LIMIT 1;";
         using var command = new MySqlCommand(sql, connection);
         command.Parameters.AddWithValue("@username", cleanUsername);
-        command.Parameters.AddWithValue("@passwordHash", hashedPassword);
 
         using var reader = command.ExecuteReader();
         if (!reader.Read())
+            return null;
+
+        string storedHash = reader.GetString("password_hash");
+        if (!VerifyPassword(password, storedHash))
             return null;
 
         int userId = reader.GetInt32("id");
@@ -54,7 +58,7 @@ public class AuthService
         return new AuthenticatedSession(userId, dbUsername, dbUsername);
     }
 
-    // Validates inputs, checks for duplicate usernames, saves a new user, and returns a session
+    // Registers a new user with a randomly salted PBKDF2 password hash
     public AuthenticatedSession Register(string fullName, string username, string password)
     {
         string cleanUsername = username.Trim();
@@ -74,25 +78,36 @@ public class AuthService
         if (Convert.ToInt64(checkCommand.ExecuteScalar()) > 0)
             throw new InvalidOperationException("That username already exists.");
 
-        string hashedPassword = HashPassword(password);
+        string saltedHash = HashPassword(password);
         const string insertSql = @"
             INSERT INTO users (username, password_hash) VALUES (@username, @passwordHash);
             SELECT LAST_INSERT_ID();";
 
         using var insertCommand = new MySqlCommand(insertSql, connection);
         insertCommand.Parameters.AddWithValue("@username", cleanUsername);
-        insertCommand.Parameters.AddWithValue("@passwordHash", hashedPassword);
+        insertCommand.Parameters.AddWithValue("@passwordHash", saltedHash);
 
         int createdUserId = Convert.ToInt32(insertCommand.ExecuteScalar());
         return new AuthenticatedSession(createdUserId, displayName, cleanUsername);
     }
 
-    // Converts plain-text password into a SHA-256 hex string so raw passwords aren't stored
     private static string HashPassword(string plainPassword)
     {
-        using var sha256 = SHA256.Create();
-        byte[] bytes = Encoding.UTF8.GetBytes(plainPassword);
-        byte[] hash = sha256.ComputeHash(bytes);
-        return Convert.ToHexString(hash);
+        byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
+        byte[] hash = Rfc2898DeriveBytes.Pbkdf2(plainPassword, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
+        return $"{Convert.ToBase64String(salt)}:{Convert.ToBase64String(hash)}";
+    }
+
+    private static bool VerifyPassword(string plainPassword, string storedHash)
+    {
+        string[] parts = storedHash.Split(':');
+        if (parts.Length != 2)
+            return false;
+
+        byte[] salt = Convert.FromBase64String(parts[0]);
+        byte[] expectedHash = Convert.FromBase64String(parts[1]);
+        byte[] actualHash = Rfc2898DeriveBytes.Pbkdf2(plainPassword, salt, Iterations, HashAlgorithmName.SHA256, HashSize);
+
+        return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
     }
 }
