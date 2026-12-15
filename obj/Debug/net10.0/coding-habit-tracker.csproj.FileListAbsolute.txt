@@ -1,5 +1,0 @@
-C:\Users\CARL FRANCIS\Documents\GitHub\coding-habit-tracker\obj\Debug\net10.0\coding-habit-tracker.GeneratedMSBuildEditorConfig.editorconfig
-C:\Users\CARL FRANCIS\Documents\GitHub\coding-habit-tracker\obj\Debug\net10.0\coding-habit-tracker.AssemblyInfoInputs.cache
-C:\Users\CARL FRANCIS\Documents\GitHub\coding-habit-tracker\obj\Debug\net10.0\coding-habit-tracker.AssemblyInfo.cs
-C:\Users\CARL FRANCIS\Documents\GitHub\coding-habit-tracker\obj\Debug\net10.0\coding-habit-tracker.csproj.CoreCompileInputs.cache
-C:\Users\CARL FRANCIS\Documents\GitHub\coding-habit-tracker\obj\Debug\net10.0\coding-habit-tracker.sourcelink.json
