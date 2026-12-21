@@ -128,14 +128,13 @@ public class DashboardForm : Form
         var btnSignOut = new Button
         {
             Text = "Sign Out",
-            Location = new Point(24, 592),
+            Location = new Point(24, 510),
             Size = new Size(236, 36),
             FlatStyle = FlatStyle.Flat,
             BackColor = sidebarCardBg,
             ForeColor = Color.FromArgb(203, 213, 225),
             Font = new Font("Segoe UI Semibold", 9.5f),
             Cursor = Cursors.Hand,
-            Anchor = AnchorStyles.Bottom | AnchorStyles.Left
         };
         btnSignOut.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
         btnSignOut.Click += (sender, args) =>
